@@ -1,0 +1,69 @@
+name: Управление мониторингом
+description: Создать, переименовать или удалить профиль, настроить соцсеть
+title: "[Управление] "
+body:
+  - type: markdown
+    attributes:
+      value: "Заполните поля и нажмите **Submit new issue**. Робот применит изменение за 1–2 минуты и закроет это обращение. Работает только для владельца репозитория."
+  - type: dropdown
+    id: action
+    attributes:
+      label: Действие
+      options:
+        - Создать профиль
+        - Переименовать профиль
+        - Удалить профиль
+        - Добавить или изменить соцсеть
+        - Убрать соцсеть
+        - Я прошёл проверку (CAPTCHA) — продолжить
+    validations:
+      required: true
+  - type: input
+    id: profile_id
+    attributes:
+      label: ID профиля
+      description: Например p1. Для создания нового профиля не заполняйте.
+  - type: input
+    id: name
+    attributes:
+      label: Название профиля
+  - type: dropdown
+    id: network
+    attributes:
+      label: Соцсеть
+      options:
+        - Telegram
+        - VK
+        - Instagram
+        - TikTok
+        - Locket
+  - type: input
+    id: target
+    attributes:
+      label: Адрес / username / ссылка
+  - type: input
+    id: interval
+    attributes:
+      label: Интервал проверки (часов)
+      description: Пусто = значение по умолчанию. Не меньше 1.
+  - type: dropdown
+    id: enabled
+    attributes:
+      label: Мониторинг включён
+      options:
+        - "Да"
+        - "Нет"
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Тип Telegram
+      options:
+        - Канал
+        - Личный аккаунт
+  - type: dropdown
+    id: wipe
+    attributes:
+      label: Удалить также архив
+      options:
+        - "Нет, оставить архив"
+        - "Да, удалить архив профиля"

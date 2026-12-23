@@ -1,0 +1,55 @@
+name: Управление профилями
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: manage
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    # Только владелец репозитория. Обращения других людей игнорируются.
+    if: github.event.issue.user.login == github.repository_owner && startsWith(github.event.issue.title, '[Управление]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Применить изменение
+        id: apply
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: python scripts/manage.py
+      - name: Сохранить
+        if: steps.apply.outputs.ok == 'true'
+        run: |
+          git config user.name "archive-bot"
+          git config user.email "archive-bot@users.noreply.github.com"
+          git add -A data
+          git diff --cached --quiet || git commit -m "Управление: профили (issue #${{ github.event.issue.number }})"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break || sleep 5; done
+      - name: Ответ и закрытие
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ steps.apply.outputs.msg }}
+          OK: ${{ steps.apply.outputs.ok }}
+        run: |
+          if [ "$OK" = "true" ]; then P="✅ $MSG"; else P="⚠️ $MSG"; fi
+          gh issue comment ${{ github.event.issue.number }} --body "$P"
+          gh issue close ${{ github.event.issue.number }}
+      - name: Повторная проверка после подтверждения
+        if: steps.apply.outputs.resume == 'true' && steps.apply.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run monitor.yml -f force=true -f profile="${{ steps.apply.outputs.pid }}" -f network="${{ steps.apply.outputs.net }}"

@@ -1,0 +1,57 @@
+name: Мониторинг
+on:
+  schedule:
+    - cron: "23 */3 * * *"   # каждые 3 часа; каждая сеть сама решает, пора ли ей по своему интервалу
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Проверить всё сейчас, не дожидаясь интервалов"
+        type: boolean
+        default: true
+      profile:
+        description: "Только этот ID профиля (необязательно)"
+        required: false
+      network:
+        description: "Только эта соцсеть: telegram, vk, ... (необязательно)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Тесты ядра
+        run: |
+          python tests/test_core.py
+          python tests/test_adapters.py
+      - name: Мониторинг
+        env:
+          FORCE: ${{ inputs.force && '1' || '' }}
+          ONLY_PROFILE: ${{ inputs.profile }}
+          ONLY_NETWORK: ${{ inputs.network }}
+          VK_SERVICE_KEY: ${{ secrets.VK_SERVICE_KEY }}
+        run: python scripts/main.py
+      - name: Сохранить изменения в репозитории
+        run: |
+          git config user.name "archive-bot"
+          git config user.email "archive-bot@users.noreply.github.com"
+          git add -A data media
+          if git diff --cached --quiet; then echo "Изменений нет"; else
+            git commit -m "Мониторинг: $(date -u +%Y-%m-%d\ %H:%M) UTC"
+            for i in 1 2 3; do git pull --rebase -X theirs && git push && break || sleep 5; done
+          fi

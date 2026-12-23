@@ -35,7 +35,31 @@ function repo(){
   return m && seg ? `${m[1]}/${seg}` : (localStorage.repo || '');
 }
 function repoUrl(){ return 'https://github.com/' + repo(); }
+let lastReq = null;
+const FORM_LABELS = {action:'Действие', profile_id:'ID профиля', name:'Название профиля', network:'Соцсеть', target:'Адрес / username / ссылка', interval:'Интервал проверки (часов)', enabled:'Мониторинг включён', kind:'Тип Telegram', wipe:'Удалить также архив'};
+const tokenGet = () => localStorage.getItem('gh_owner_token') || '';
+async function gh(method, path, body){
+  const r = await fetch('https://api.github.com' + path, {method, headers:{'Authorization':'Bearer '+tokenGet(), 'Accept':'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28', 'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined});
+  if(!r.ok){ let m=''; try{ m=(await r.json()).message; }catch(e){} throw new Error(r.status+' '+m); }
+  return r.status===204 ? null : r.json();
+}
+async function submitDirect(req){
+  const body = Object.entries(FORM_LABELS).map(([k,l]) => `### ${l}\n\n${req.fields[k] || '_No response_'}`).join('\n\n');
+  try{
+    await gh('POST', `/repos/${repo()}/issues`, {title:'[Управление] '+req.title, body});
+    toast('Отправлено. Изменение применится через 1–2 минуты.');
+    setTimeout(loadAll, 50000); setTimeout(loadAll, 100000);
+  }catch(e){ toast('Не удалось отправить: '+e.message+'. Проверьте токен (кнопка «Быстрое управление»).'); }
+}
+async function dispatchRun(profile, network){
+  try{
+    const info = await gh('GET', `/repos/${repo()}`);
+    await gh('POST', `/repos/${repo()}/actions/workflows/monitor.yml/dispatches`, {ref:info.default_branch, inputs:{force:'true', profile:profile||'', network:network||''}});
+    toast('Проверка запущена. Обновите данные через 1–3 минуты.'); setTimeout(loadAll, 90000);
+  }catch(e){ toast('Не удалось запустить: '+e.message); }
+}
 function issueUrl(fields, title){
+  lastReq = {fields, title};
   if(!repo()){ const r = prompt('Введите адрес репозитория в виде ВАШ_ЛОГИН/НАЗВАНИЕ'); if(!r) return null; localStorage.repo = r; }
   const q = new URLSearchParams(Object.assign({template:'manage.yml', title:'[Управление] '+title}, fields));
   return `${repoUrl()}/issues/new?${q}`;
@@ -205,8 +229,9 @@ function openPost(key){
 
 // ---------- диалоги управления (через GitHub Issue Form) ----------
 function dlg(title, body, makeUrl, note){
-  openModal(`<h2 style="margin-top:0">${title}</h2>${body}<p class="muted small">${note||'Откроется страница GitHub с уже заполненной формой. Нажмите зелёную кнопку <b>Submit new issue</b> — робот применит изменение за 1–2 минуты (обновите страницу дашборда).'}</p><button class="btn" id="dlgGo">Открыть GitHub и сохранить</button>`);
-  $('#dlgGo').onclick = () => { const u = makeUrl(); if(u){ window.open(u, '_blank', 'noopener'); closeModal(); toast('Нажмите Submit new issue на открывшейся странице'); } };
+  openModal(`<h2 style="margin-top:0">${title}</h2>${body}<p class="muted small">${tokenGet()?'Изменение будет отправлено автоматически (включено «Быстрое управление»), применится за 1–2 минуты.':(note||'Откроется страница GitHub с уже заполненной формой. Нажмите зелёную кнопку <b>Submit new issue</b>. Чтобы убрать этот шаг, включите «Быстрое управление» (кнопка слева внизу).')}</p><button class="btn" id="dlgGo">Открыть GitHub и сохранить</button>`);
+  if(tokenGet()) $('#dlgGo').textContent = 'Применить';
+  $('#dlgGo').onclick = () => { const u = makeUrl(); if(!u) return; if(tokenGet()){ closeModal(); submitDirect(lastReq); } else { window.open(u, '_blank', 'noopener'); closeModal(); toast('Нажмите Submit new issue на открывшейся странице'); } };
 }
 const val = id => ($('#'+id)||{}).value || '';
 function dAddProfile(){ dlg('Новый профиль', `<label class="f">Название</label><input type="text" id="fn" style="width:100%">`, () => val('fn').trim() ? issueUrl({action:'Создать профиль', name:val('fn').trim()}, 'Создать профиль') : (toast('Введите название'), null)); }
@@ -223,7 +248,9 @@ function dNet(pid, net){
 }
 function dRmNet(pid, net){ dlg('Убрать '+NET[net]+'?', '<p>Архив уже сохранённых публикаций останется в репозитории.</p>', () => issueUrl({action:'Убрать соцсеть', profile_id:pid, network:NET[net]}, 'Убрать '+net+' '+pid)); }
 function dConfirm(pid, net){ dlg('Подтверждение проверки', `<p>1. Откройте страницу платформы и пройдите проверку самостоятельно.<br>2. Затем нажмите кнопку ниже: проверка этой соцсети будет запущена повторно <b>один раз</b>.</p><p class="muted small">Важно: проверка, пройденная в вашем браузере, не передаётся серверу GitHub. Если платформа снова откажет, задача получит статус «Недоступно по ограничениям платформы» — обойти это нельзя и мы не пытаемся.</p>`, () => issueUrl({action:'Я прошёл проверку (CAPTCHA) — продолжить', profile_id:pid, network:NET[net]}, 'Подтверждение '+pid+' '+net), 'Откроется форма GitHub — нажмите Submit new issue.'); }
-function dRun(pid, net){ openModal(`<h2 style="margin-top:0">Проверить сейчас</h2><ol><li>Нажмите кнопку ниже — откроется страница запуска.</li><li>Справа нажмите <b>Run workflow</b>.</li><li>В поле «Только этот ID профиля» впишите <b>${pid}</b>, в поле «Только эта соцсеть» — <b>${net}</b> (или оставьте пустыми, чтобы проверить всё).</li><li>Нажмите зелёную кнопку <b>Run workflow</b>. Через 1–3 минуты нажмите «Обновить» здесь.</li></ol><a class="btn" target="_blank" rel="noopener" href="${repoUrl()}/actions/workflows/monitor.yml">Открыть страницу запуска</a>`); }
+function dRun(pid, net){
+  if(tokenGet()){ dispatchRun(pid, net); return; }
+  openModal(`<h2 style="margin-top:0">Проверить сейчас</h2><ol><li>Нажмите кнопку ниже — откроется страница запуска.</li><li>Справа нажмите <b>Run workflow</b>.</li><li>В поле «Только этот ID профиля» впишите <b>${pid}</b>, в поле «Только эта соцсеть» — <b>${net}</b> (или оставьте пустыми, чтобы проверить всё).</li><li>Нажмите зелёную кнопку <b>Run workflow</b>. Через 1–3 минуты нажмите «Обновить» здесь.</li></ol><a class="btn" target="_blank" rel="noopener" href="${repoUrl()}/actions/workflows/monitor.yml">Открыть страницу запуска</a>`); }
 
 // ---------- события ----------
 document.addEventListener('click', e => {
@@ -253,6 +280,17 @@ $('#mclose').onclick = closeModal;
 $('#modal').addEventListener('click', e => { if(e.target.id==='modal') closeModal(); });
 document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); });
 $('#addProfile').onclick = dAddProfile;
+$('#runAll').addEventListener('click', e => { if(tokenGet()){ e.preventDefault(); dispatchRun('', ''); } });
+function dOwner(){
+  const on = !!tokenGet();
+  openModal(`<h2 style="margin-top:0">Быстрое управление</h2><p>${on?'<b>Включено.</b> Кнопки создают изменения и запускают проверки сразу, без перехода на GitHub.':'Выключено: для каждого изменения открывается страница GitHub, где нужно нажать Submit new issue.'}</p>
+  <p class="muted small">Как включить: создайте отдельный токен (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token), Repository access: <b>Only select repositories</b> → только этот репозиторий. Права: <b>Issues — Read and write</b> и <b>Actions — Read and write</b> (больше ничего). Токен хранится только в этом браузере на этом компьютере и отправляется только на api.github.com. Он не может менять код и файлы — только создавать обращения и запускать проверки.</p>
+  <label class="f">Токен (github_pat_…)</label><input type="text" id="ftok" style="width:100%" autocomplete="off" placeholder="${on?'токен сохранён':''}">
+  <div class="row" style="margin-top:12px"><button class="btn" id="tokSave">Сохранить</button>${on?'<button class="btn danger" id="tokDel">Удалить токен из браузера</button>':''}</div>`);
+  $('#tokSave').onclick = () => { const v = val('ftok').trim(); if(!v){ toast('Вставьте токен'); return; } localStorage.setItem('gh_owner_token', v); closeModal(); toast('Быстрое управление включено'); };
+  if(on) $('#tokDel').onclick = () => { localStorage.removeItem('gh_owner_token'); closeModal(); toast('Токен удалён из браузера'); };
+}
+$('#ownerBtn').onclick = dOwner;
 $('#reload').onclick = () => loadAll().then(() => toast('Данные обновлены'));
 $('#search').addEventListener('keydown', e => { if(e.key==='Enter'){ S.f.archive = {q:e.target.value}; if(location.hash==='#/archive') render(); else location.hash = '#/archive'; } });
 window.addEventListener('hashchange', render);
