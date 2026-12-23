@@ -106,8 +106,8 @@ assert M.is_due(state["tasks"]["p1/telegram"], {"network": "telegram"}, M.DEFAUL
 print("5 CAPTCHA/пауза/возобновление ок")
 
 # 6. заглушка Instagram и 429
-st = M.run_one("p1", "Тест", "instagram", {"target": "x"}, M.DEFAULT_SETTINGS, FakeHttp(), state, store, out)
-assert st == "error" and state["tasks"]["p1/instagram"]["last_error"]
+st = M.run_one("p1", "Тест", "locket", {"target": "x"}, M.DEFAULT_SETTINGS, FakeHttp(), state, store, out)
+assert st == "error" and state["tasks"]["p1/locket"]["last_error"]
 h = FakeHttp(); h.pages = [R("", 429)]
 store = archive.MediaStore(M.DEFAULT_SETTINGS, h, common.MEDIA, common.DATA / "media_index.json")
 assert M.run_one("p1", "Тест", "telegram", {"target": "chan"}, M.DEFAULT_SETTINGS, h, state, store, out) == "platform_limited"
