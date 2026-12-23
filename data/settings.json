@@ -1,0 +1,18 @@
+{
+ "max_file_mb": 5,
+ "max_video_mb": 5,
+ "repo_limit_mb": 900,
+ "warn_percent": [
+  70,
+  90
+ ],
+ "delete_confirm_checks": 3,
+ "request_delay_sec": 3,
+ "default_interval_hours": {
+  "telegram": 3,
+  "vk": 6,
+  "instagram": 24,
+  "tiktok": 12,
+  "locket": 24
+ }
+}
